@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-08-18
+
 - Added an extension icon (required for Marketplace/Open VSX publishing): a
   📲-style mark — an arrow into a device — drawn as original artwork, so the
   extension carries no third-party image assets.
