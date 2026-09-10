@@ -25,6 +25,7 @@ final class VideoContext {
 	var encoder: H264Encoder?
 	var stopped = false
 	var expectedBytes = 0
+	var expectedStride = 0
 	var strideErrorReported = false
 
 	init(streamId: UInt32, width: Int, height: Int, fps: Int, bitrate: Int, encoding: String, udid: String) {
@@ -38,7 +39,7 @@ final class VideoContext {
 	}
 
 	/// videoQueue only.
-	func consume(_ data: Data) {
+	func consume(_ data: Data, layout: FramebufferLayout? = nil) {
 		guard !stopped, data.count > 0 else {
 			return
 		}
@@ -48,14 +49,15 @@ final class VideoContext {
 		}
 		// Size (or re-size, e.g. on rotation) the encoder from the frame length;
 		// rows are stride-padded by the framebuffer.
-		if encoder != nil && data.count != expectedBytes {
+		if encoder != nil && (data.count != expectedBytes || (layout != nil &&
+			(layout?.bytesPerRow != expectedStride || layout?.width != width || layout?.height != height))) {
 			encoder?.stop()
 			encoder = nil
 		}
 		if encoder == nil {
-			// The framebuffer pads rows AND row count (e.g. 1206x2622 arrives as
-			// 4864-byte rows x 2624). deriveStride handles the search.
-			guard let stride = deriveStride(frameByteCount: data.count, width: width, height: height) else {
+			// Full-resolution frames use IOSurface metadata: allocation padding
+			// need not be a whole number of rows. Scaled streams retain the fallback.
+			guard let stride = deriveStride(frameByteCount: data.count, width: width, height: height, layout: layout) else {
 				// Report once, but keep the context alive: rotation produces
 				// frames we can't size against the start dimensions, and rotating
 				// back must recover.
@@ -67,6 +69,7 @@ final class VideoContext {
 			}
 			strideErrorReported = false
 			expectedBytes = data.count
+			expectedStride = stride
 			encoder = try? H264Encoder(width: width, height: height, stride: stride, fps: Int32(fps), bitrate: bitrate) { [streamId] annexB in
 				StdoutWriter.shared.sendFrame(streamId: streamId, payload: annexB)
 			}
@@ -97,6 +100,7 @@ final class SimSession {
 	var stream: FBVideoStream?
 	var streamScale: Double?
 	var streamFps: Int?
+	var framebufferMetadata: FramebufferMetadata?
 	/// Current sink for frames; read/written only on videoQueue.
 	var video: VideoContext?
 	var indigo: FBSimulatorIndigoHID?
@@ -197,6 +201,10 @@ final class SimSession {
 		stopVideo()
 		if let stream {
 			_ = try? waitFor(stream.stopStreaming(), timeout: 5)
+		}
+		videoQueue.sync {
+			framebufferMetadata?.stop()
+			framebufferMetadata = nil
 		}
 		stream = nil
 		hid?.disconnect()
@@ -391,6 +399,11 @@ final class Sidecar {
 		}
 
 		let ctx = VideoContext(streamId: streamId, width: width, height: height, fps: fps, bitrate: bitrate, encoding: encoding, udid: udid)
+		if scale == 1, s.framebufferMetadata == nil {
+			try videoQueue.sync {
+				s.framebufferMetadata = try FramebufferMetadata(simulator: s.simulator, queue: videoQueue)
+			}
+		}
 
 		if s.stream == nil {
 			// Always pull BGRA from the framework; encode ourselves. The
@@ -410,7 +423,7 @@ final class Sidecar {
 			// The consumer forwards to whatever context is current, so restarts
 			// swap sinks without touching the framebuffer connection.
 			let consumer = FBBlockDataConsumer.asynchronousDataConsumer(on: videoQueue) { [weak s] data in
-				s?.video?.consume(data)
+				s?.video?.consume(data, layout: scale == 1 ? s?.framebufferMetadata?.layout : nil)
 			}
 			try waitFor(stream.startStreaming(consumer))
 			s.stream = stream

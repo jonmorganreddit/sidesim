@@ -1,19 +1,46 @@
 import Foundation
 
+/// Layout supplied by the framebuffer, including any trailing allocation padding.
+public struct FramebufferLayout {
+	public let width: Int
+	public let height: Int
+	public let bytesPerRow: Int
+	public let allocationSize: Int
+
+	public init(width: Int, height: Int, bytesPerRow: Int, allocationSize: Int) {
+		self.width = width
+		self.height = height
+		self.bytesPerRow = bytesPerRow
+		self.allocationSize = allocationSize
+	}
+}
+
 /// Pure, framework-free logic shared by the executable and unit tests.
 /// Nothing here links FBSimulatorControl, so it builds and tests anywhere a
 /// Swift toolchain is available.
 
 /// Derive the stride-padded row length (bytes) of a raw BGRA framebuffer frame.
 ///
+/// Prefer authoritative framebuffer layout when supplied. Its allocation may
+/// include trailing page padding that is not a multiple of the row stride.
+/// Without metadata (scaled streams), retain the padded-row inference below.
+///
 /// The simulator pads both the row length AND the row count (e.g. a 1206×2622
 /// screen arrives as 4864-byte rows × 2624 rows). We know the visible
 /// width/height; search plausible padded heights for a stride that divides the
 /// frame and lies just above `width*4`. Returns nil if none fits (e.g. a
 /// rotation-sized frame that doesn't match these dimensions).
-public func deriveStride(frameByteCount: Int, width: Int, height: Int) -> Int? {
+public func deriveStride(frameByteCount: Int, width: Int, height: Int, layout: FramebufferLayout? = nil) -> Int? {
 	guard width > 0, height > 0, frameByteCount > 0 else {
 		return nil
+	}
+	if let layout {
+		guard layout.width == width, layout.height == height,
+			layout.allocationSize == frameByteCount, layout.bytesPerRow > 0,
+			layout.bytesPerRow % 4 == 0, layout.bytesPerRow / 4 >= width,
+			frameByteCount / height >= layout.bytesPerRow
+		else { return nil }
+		return layout.bytesPerRow
 	}
 	for paddedHeight in height...(height + 64) where frameByteCount % paddedHeight == 0 {
 		let stride = frameByteCount / paddedHeight

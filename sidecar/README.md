@@ -16,6 +16,12 @@ swift test                   # unit tests for the framework-free pure logic
 Override the framework location with `SIMHELPER_FB_FRAMEWORKS` (default
 `/opt/homebrew/opt/idb-companion/Frameworks`).
 
+Full-resolution BGRA streams use the framebuffer's IOSurface dimensions,
+bytes-per-row, and allocation size. Allocations may contain trailing page padding
+that is not a whole number of rows (for example on iPhone 16 Pro Max), so the
+encoder must not infer full-resolution row stride from the byte count alone.
+Scaled streams retain stride inference because their buffers are transformed.
+
 ## Why not just use idb_companion?
 
 Two reasons, both measured:

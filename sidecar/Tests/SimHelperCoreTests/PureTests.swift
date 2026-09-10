@@ -4,6 +4,23 @@ import XCTest
 final class PureTests: XCTestCase {
 	// MARK: deriveStride
 
+	func testStrideFromPagePaddedFramebuffer() {
+		// Captured iPhone 16 Pro Max: 2,304 bytes of trailing allocation padding.
+		let layout = FramebufferLayout(width: 1320, height: 2868, bytesPerRow: 5312, allocationSize: 15_237_120)
+		XCTAssertNil(deriveStride(frameByteCount: 15_237_120, width: 1320, height: 2868))
+		XCTAssertEqual(deriveStride(frameByteCount: 15_237_120, width: 1320, height: 2868, layout: layout), 5312)
+	}
+
+	func testFramebufferMetadataMustMatchTheFrame() {
+		let layout = FramebufferLayout(width: 1320, height: 2868, bytesPerRow: 5312, allocationSize: 15_237_120)
+		XCTAssertNil(deriveStride(frameByteCount: 15_237_119, width: 1320, height: 2868, layout: layout))
+		XCTAssertNil(deriveStride(frameByteCount: 15_237_120, width: 2868, height: 1320, layout: layout))
+		let shortRow = FramebufferLayout(width: 1320, height: 2868, bytesPerRow: 5276, allocationSize: 15_237_120)
+		XCTAssertNil(deriveStride(frameByteCount: 15_237_120, width: 1320, height: 2868, layout: shortRow))
+		let shortBuffer = FramebufferLayout(width: 1320, height: 2868, bytesPerRow: 5312, allocationSize: 100)
+		XCTAssertNil(deriveStride(frameByteCount: 100, width: 1320, height: 2868, layout: shortBuffer))
+	}
+
 	func testStrideFullRes() {
 		// iPhone 17 Pro: 1206×2622 arrives as 4864-byte rows × 2624 rows.
 		XCTAssertEqual(deriveStride(frameByteCount: 4864 * 2624, width: 1206, height: 2622), 4864)
